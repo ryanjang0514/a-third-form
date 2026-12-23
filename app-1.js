@@ -443,8 +443,11 @@ function loadKorean(){
   toast('Loading the Korean typeface (Pretendard)…');
   koLoading=(async()=>{
     try{
-      const r=await fetch(KO_URL); if (!r.ok) throw new Error(r.status);
-      const f=parseFont(await r.arrayBuffer(), 'Pretendard Medium'); f.id=KO_ID; f.name='Pretendard Medium · 한글';
+      // the page's own copy first (inside Claude a page may only fetch its own files), then the CDN
+      let buf=null;
+      for (const u of ['fonts/Pretendard-Medium.woff', KO_URL]){ try{ const r=await fetch(u); if (r.ok){ buf=await r.arrayBuffer(); break; } }catch(e){} }
+      if (!buf) throw new Error('no font');
+      const f=parseFont(buf, 'Pretendard Medium'); f.id=KO_ID; f.name='Pretendard Medium · 한글';
       fonts.push(f); fillFontSelect(); return f;
     }catch(e){ toast('The Korean typeface didn’t load. Check your connection, or load a Korean font file.'); return null; }
     finally{ koLoading=null; }
