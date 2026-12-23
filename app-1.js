@@ -418,6 +418,7 @@ stage.addEventListener('wheel',e=>{ e.preventDefault(); S.zoom=Math.min(3,Math.m
 const fontSel=$('font');
 function fillFontSelect(){
   fontSel.innerHTML=''; for (const f of fonts){ const o=document.createElement('option'); o.value=f.id; o.textContent=f.name; fontSel.append(o); }
+  if (!fonts.some(f=>f.id===KO_ID)){ const o=document.createElement('option'); o.value=KO_ID; o.textContent='Pretendard Medium · 한글 (loads on use)'; fontSel.append(o); }
   fontSel.value=font.id;
 }
 function setFontState(){
@@ -432,7 +433,35 @@ async function useFont(f){
   else { for (const x of [...document.fonts]) if (x.family.replace(/"/g,'')==='Corner Upload') document.fonts.delete(x); }
   draw();
 }
-fontSel.addEventListener('change',()=>{ const f=fonts.find(x=>x.id===fontSel.value); if(f) useFont(f); });
+fontSel.addEventListener('change',async()=>{ if (fontSel.value===KO_ID){ const f=await loadKorean(); if (f) useFont(f); else fontSel.value=font.id; return; } const f=fonts.find(x=>x.id===fontSel.value); if(f) useFont(f); });
+/* ---- Korean: Pretendard, fetched once when first needed (the built-in face has Latin only) ---- */
+const KO_ID='ko:pretendard', KO_URL='https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/woff/Pretendard-Medium.woff';
+let koLoading=null;
+function loadKorean(){
+  const have=fonts.find(f=>f.id===KO_ID); if (have) return Promise.resolve(have);
+  if (koLoading) return koLoading;
+  toast('Loading the Korean typeface (Pretendard)…');
+  koLoading=(async()=>{
+    try{
+      const r=await fetch(KO_URL); if (!r.ok) throw new Error(r.status);
+      const f=parseFont(await r.arrayBuffer(), 'Pretendard Medium'); f.id=KO_ID; f.name='Pretendard Medium · 한글';
+      fonts.push(f); fillFontSelect(); return f;
+    }catch(e){ toast('The Korean typeface didn’t load. Check your connection, or load a Korean font file.'); return null; }
+    finally{ koLoading=null; }
+  })();
+  return koLoading;
+}
+const HANGUL=/[\u1100-\u11FF\u3131-\u318E\uAC00-\uD7A3]/;
+const fontHas=(f,ch)=>!!getGlyph(f,ch);
+// typing Hangul with a face that has none switches to Pretendard by itself
+async function ensureKorean(text){
+  const ko=Array.from(text||'').filter(c=>HANGUL.test(c));
+  if (!ko.length || ko.every(c=>fontHas(font,c))) return;
+  const f=await loadKorean(); if (f && font!==f){ await useFont(f); toast('Switched to Pretendard for 한글'); }
+}
+document.addEventListener('input',e=>{ const t=e.target; if (t && t.tagName==='INPUT' && (t.type==='text'||!t.getAttribute('type'))) ensureKorean(t.value); });
+document.addEventListener('compositionend',e=>{ const t=e.target; if (t && t.tagName==='INPUT') ensureKorean(t.value); });
+$('loadKo').addEventListener('click',async()=>{ const f=await loadKorean(); if (f){ await useFont(f); toast('Using Pretendard — type 한글 into the words'); } });
 function parseFont(buf, fileName){
   const sig = new TextDecoder().decode(new Uint8Array(buf.slice(0,4)));
   if (sig==='wOF2') throw new Error('WOFF2 files can’t be read here. Use the OTF, TTF or WOFF version of the font.');
@@ -461,6 +490,7 @@ async function restoreFonts(){
   const recs = await idbAll(); let want=null; try{ want=localStorage.getItem('corner.font'); }catch(e){}
   for (const r of recs){ try{ const f=parseFont(r.buf, r.name); if(!fonts.some(x=>x.id===f.id)) fonts.push(f); }catch(e){} }
   fillFontSelect();
+  if (want===KO_ID){ const f=await loadKorean(); if (f){ await useFont(f); return; } }
   const pick = fonts.find(x=>x.id===want) || (want ? null : fonts.find(x=>/haas/i.test(x.name)));
   if (pick && pick!==font) await useFont(pick);
 }

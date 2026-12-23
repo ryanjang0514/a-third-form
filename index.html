@@ -248,8 +248,10 @@ button.b:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       <p class="fontstate" id="fontState">Neue Haas Grotesk is a licensed typeface, so it can’t ship inside this page. Load your own OTF, TTF or WOFF file and it’s used for every block and kept in this browser for next time.</p>
       <div class="btns">
         <button class="b" id="loadFont">Load font file…</button>
+        <button class="b" id="loadKo">한글 · Pretendard</button>
         <input type="file" id="fontFile" accept=".otf,.ttf,.woff,font/otf,font/ttf,font/woff" hidden>
       </div>
+      <p class="hint" id="koHint">Korean works too: type 한글 in any field and the Korean typeface (Pretendard) loads by itself, one syllable per block. Or load any Korean OTF, TTF or WOFF of your own.</p>
       <div class="row"><span class="label">Letter size</span><span class="val" id="sizeVal">62%</span></div>
       <input type="range" id="size" min="25" max="95" value="62" aria-label="Letter size">
       <div class="row" id="letterRow">
