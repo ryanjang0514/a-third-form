@@ -461,6 +461,8 @@ async function ensureKorean(text){
 }
 document.addEventListener('input',e=>{ const t=e.target; if (t && t.tagName==='INPUT' && (t.type==='text'||!t.getAttribute('type'))) ensureKorean(t.value); });
 document.addEventListener('compositionend',e=>{ const t=e.target; if (t && t.tagName==='INPUT') ensureKorean(t.value); });
+// the button lives in the page; create it if an older cached page doesn't have it yet
+if (!$('loadKo')){ const b=document.createElement('button'); b.className='b'; b.id='loadKo'; b.textContent='한글 · Pretendard'; $('loadFont').after(b); }
 $('loadKo').addEventListener('click',async()=>{ const f=await loadKorean(); if (f){ await useFont(f); toast('Using Pretendard — type 한글 into the words'); } });
 function parseFont(buf, fileName){
   const sig = new TextDecoder().decode(new Uint8Array(buf.slice(0,4)));
