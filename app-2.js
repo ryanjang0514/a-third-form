@@ -87,15 +87,19 @@ function blockPrisms(q){
   for (const ax of ['z','x','y']){
     const f=axisFrame3(ax,q.arm), ch=q.L[ax];
     let cl=(ch && ch.trim()) ? cleanOutline(ch) : null;
-    if (!cl || !cl.pieces.length){ const sq=[[0,0],[1,0],[1,1],[0,1]]; cl={pieces:sq.map((p,i)=>[p,sq[(i+1)%4]]), loops:[{pts:sq, closed:true}]}; }
+    // relief: the top direction (blank in a row) is the half square dx + dz >= 0; in the top frame of a row block x = dx, y = -dz
+    const half=ax==='y' && q.arm==='row' && reliefOn() && !(ch && ch.trim());
+    if (half){ const tr=[[0,0],[1,0],[1,1]]; cl={pieces:tr.map((p,i)=>[p,tr[(i+1)%3]]), loops:[{pts:tr, closed:true}]}; }
+    else if (!cl || !cl.pieces.length){ const sq=[[0,0],[1,0],[1,1],[0,1]]; cl={pieces:sq.map((p,i)=>[p,sq[(i+1)%4]]), loops:[{pts:sq, closed:true}]}; }
     const M=p=>[(p[0]-.5)*k,(p[1]-.5)*k];
     const loops=cl.loops.map(L=>({pts:L.pts.map(M), closed:L.closed}));
     const ed=[]; for (const [a,b] of cl.pieces){ const A=M(a), B=M(b); ed.push(A[0],A[1],B[0],B[1]); }
     let raw=(ch && ch.trim()) ? glyphRings(ch) : [];
-    if (!raw.length || !cl.pieces.length) raw=[[[0,0],[1,0],[1,1],[0,1]]];
+    if (half) raw=[[[0,0],[1,0],[1,1]]];
+    else if (!raw.length || !cl.pieces.length) raw=[[[0,0],[1,0],[1,1],[0,1]]];
     const rawM=raw.map(rg=>rg.map(M)), od=[];
     for (const rg of rawM) for (let i=0;i<rg.length;i++){ const a=rg[i], b=rg[(i+1)%rg.length]; od.push(a[0],a[1],b[0],b[1]); }
-    const BB=outlineBitmap([font.id, ch&&ch.trim()?ch:'#square', S.size, S.stretch].join('|'), rawM, k);
+    const BB=outlineBitmap([font.id, half?'#half':ch&&ch.trim()?ch:'#square', S.size, S.stretch].join('|'), rawM, k);
     prisms.push({ax, C, n:f.n, r:f.r, u:f.u, loops, E:new Float64Array(ed), O:new Float64Array(od), bm:BB.bm, er:BB.er, k});
   }
   return {C, k, prisms, lo:sub(C,[k/2,k/2,k/2]), hi:add(C,[k/2,k/2,k/2])};
@@ -333,7 +337,7 @@ function chainSegs(segs){
 let lineCache={key:null};
 function carvedLineGeometry(){
   const cubes=carvedCubes();
-  const key=JSON.stringify([font.id, S.size, S.stretch, S.gap, cubes.map(q=>[q.p,q.arm,q.L])]);
+  const key=JSON.stringify([font.id, S.size, S.stretch, S.gap, reliefOn(), cubes.map(q=>[q.p,q.arm,q.L])]);
   if (lineCache.key!==key){
     const blocks=cubes.map(blockPrisms);
     lineCache={key, cubes, blocks, blockSegs:blocks.map(blockLines)};
@@ -345,7 +349,12 @@ function computeCarvedLines(W,H,ins,fast){
   const step=fast?16:2.5, bis=fast?2:7, out=[];
   MARCH = fast ? 0.02 : 0.004;
   g.blocks.forEach((bp,i)=>{ bp.R=rotOf(g.cubes[i].key); bp.T=offOf(g.cubes[i].key); });
-  g.blocks.forEach((bp,bi)=>{
+  const relief=reliefOn(), rect=relief ? canvasRect(g.cubes) : null;
+  // seen from behind, the canvas hides the relief
+  const behind=relief && dot(sub(E,CANVAS_O),CANVAS_N) < 0;
+  if (relief) for (let i=0;i<4;i++){ const A=rect[i], B=rect[(i+1)%4];
+    for (const [a,b] of (behind ? [[0,1]] : visibleParts3(A,B,E,g.blocks,cam.P2,step,bis))) out.push([cam.P2(lerp3(A,B,a)), cam.P2(lerp3(A,B,b))]); }
+  if (!behind) g.blocks.forEach((bp,bi)=>{
     const R=bp.R, T=bp.T, Eo=T?sub(E,T):E;
     const toW0=v=>R?add(bp.C, mv(R, sub(v,bp.C))):v, toW=T?v=>add(toW0(v),T):toW0, El=R?add(bp.C, mtv(R, sub(Eo,bp.C))):Eo;
     for (const sg of g.blockSegs[bi]){

@@ -26,7 +26,7 @@ const PRESETS = {
   faceR: {lens:1200,yaw:90, pitch:0,     roll:0,  zoom:1},
   faceT: {lens:1200,yaw:0,  pitch:89,    roll:0,  zoom:1},
 };
-S.layout='row'; S.rowDir='h'; S.space=0; S.spaceAt={}; S.spaceL={}; S.spaceR={};
+S.layout='row'; S.rowDir='h'; S.relief=false; S.reliefPlate=true; S.space=0; S.spaceAt={}; S.spaceL={}; S.spaceR={};
 S.faceTint=false; S.faceFlat=true; S.faceCol={z:'#2340F0',x:'#FF2A1F',y:'#F2F2F0'};
 S.mode='flat'; S.through=false; S.gap=.08; S.soften=1; S.detail=44; S.sil=false; S.blockMm=20;
 const C = {corner:{z:'A',y:'A',x:'A'}, left:{z:'BCDE',y:'WXYZ'}, right:{y:'WXYZ',x:'BCDE'}, vert:{z:'BCDE',x:'BCDE'}, row:{a:'FACT', b:'FAKE'}};
@@ -559,6 +559,16 @@ const FRAME_Z = {u:[0,1,0], r:[1,0,0]};          // left face
 const FRAME_X = {u:[0,1,0], r:[0,0,-1]};         // right face
 function frameTop(arm){ const u = arm==='left'?[0,0,-1] : arm==='right'?[-1,0,0] : [0,0,-1]; return {u, r:cross(u,[0,1,0])}; }
 
+// relief: every block is cut by the vertical plane through its centre facing the camera's 45° corner view, so only the
+// half that holds the front edge (where the Left and Right letters meet) stands out of one flat canvas, x + z = 1
+const reliefOn=()=>S.relief && S.layout==='row' && S.rowDir!=='v';
+const CANVAS_T=[Math.SQRT1_2,0,-Math.SQRT1_2], CANVAS_N=[Math.SQRT1_2,0,Math.SQRT1_2], CANVAS_O=[.5,0,.5];
+function canvasRect(cubes){
+  const k=1-S.gap, m=.45; let s0=Infinity, s1=-Infinity, y0=Infinity, y1=-Infinity;
+  for (const q of cubes){ const c=add(q.p,[.5,.5,.5]), sc=dot(sub(c,CANVAS_O),CANVAS_T); s0=Math.min(s0,sc); s1=Math.max(s1,sc); y0=Math.min(y0,c[1]); y1=Math.max(y1,c[1]); }
+  const hs=k*Math.SQRT1_2+m, hy=k/2+m, P=(s,y)=>add(add(CANVAS_O, mul(CANVAS_T,s)), [0,y,0]);
+  return [P(s0-hs,y0-hy), P(s1+hs,y0-hy), P(s1+hs,y1+hy), P(s0-hs,y1+hy)];
+}
 function carvedCubes(){
   const cubes=[], at=(s,i)=>chars(s||'')[i]||'';
   const put=(p,arm,L)=>{ const i=cubes.filter(q=>q.arm===arm).length; cubes.push({p,arm,L,key:arm==='corner'?'corner':arm+':'+i,c:add(p,[.5,.5,.5])}); };
@@ -577,7 +587,9 @@ function carvedCubes(){
     // x sets the spacing you see in the Left view, z the spacing in the Right view, so each word can be spaced on its own
     const n=len(C.row.a,C.row.b); let sx=0, sz=0;
     for (let i=0;i<n;i++){
-      if (i){ const k='row:'+i; sx+=1+sp('row',i)+(S.spaceL[k]||0); sz+=1+sp('row',i)+(S.spaceR[k]||0); }
+      if (i){ const k='row:'+i, l=S.spaceL[k]||0, r=S.spaceR[k]||0, rel=reliefOn();
+        // on a canvas both views share one step, so every block stays centred on the same plane
+        sx+=1+sp('row',i)+(rel?(l+r)/2:l); sz+=1+sp('row',i)+(rel?(l+r)/2:r); }
       put([sx,0,-sz],'row',{z:at(C.row.a,i), x:at(C.row.b,i)});
     }
     return cubes;
@@ -658,7 +670,8 @@ function surfaceNets(F, P, N){
 }
 const geoCache = new Map();
 function carveBlock(q, N){
-  const key=[font.id,q.arm,JSON.stringify(q.L),S.size,S.stretch,S.soften,N].join('|');
+  const cut=q.arm==='row' && reliefOn();
+  const key=[font.id,q.arm,JSON.stringify(q.L),S.size,S.stretch,S.soften,N,cut].join('|');
   if (geoCache.has(key)) return geoCache.get(key);
   const specs=[];
   if ('z' in q.L){ const m=letterMask(q.L.z,N); if(m) specs.push({...FRAME_Z,m,ax:'z'}); }
@@ -669,6 +682,7 @@ function carveBlock(q, N){
     const d=[(x+.5)/N-.5,(y+.5)/N-.5,(z+.5)/N-.5];
     let v=1;
     for (const sp of specs){ const m=sampleMask(sp.m,N,dot(d,sp.r)+.5,dot(d,sp.u)+.5); if(m<v) v=m; }
+    if (cut){ const m=Math.max(0,Math.min(1,.5+(d[0]+d[2])*Math.SQRT1_2*N)); if (m<v) v=m; }
     F[(x+1)+(y+1)*P+(z+1)*P*P]=v-.5;
   }
   const g=surfaceNets(F,P,N);
@@ -795,9 +809,20 @@ function carvedPng(){
 /* ---- STL (binary, zipped: the viewer only saves certain file types) ---- */
 function buildStl(){
   if (!merged || !merged.idx.length) return null;
-  const {pos, idx}=merged, mm=S.blockMm;
-  let minY=Infinity; for (let i=1;i<pos.length;i+=3) minY=Math.min(minY,pos[i]);
-  const V=i=>[pos[i*3]*mm, -pos[i*3+2]*mm, (pos[i*3+1]-minY)*mm]; // Y-up -> Z-up, resting on the bed
+  let {pos, idx}=merged; const mm=S.blockMm, relief=reliefOn();
+  if (relief && S.reliefPlate){
+    // canvas plate: the canvas rectangle, 8% of a block thick, reaching 1% into the relief so the two fuse when printed
+    const r=canvasRect(merged.cubes), th=.08, f=mul(CANVAS_N,.01), b=mul(CANVAS_N,-th);
+    const v=[...r.map(p=>add(p,f)), ...r.map(p=>add(p,b))], base=pos.length/3;
+    const P=new Float32Array(pos.length+24); P.set(pos); v.forEach((p,i)=>P.set(p,pos.length+i*3));
+    const q=[[0,1,2,3],[7,6,5,4],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]], I=[];
+    for (const [a,b2,c,d] of q) I.push(base+a,base+b2,base+c, base+a,base+c,base+d);
+    const J=new Uint32Array(idx.length+I.length); J.set(idx); J.set(I,idx.length); pos=P; idx=J;
+  }
+  // relief: canvas plane becomes the bed (x along the canvas, y up the canvas, z out of it); otherwise Y-up -> Z-up
+  const W=i=>{ const p=[pos[i*3],pos[i*3+1],pos[i*3+2]]; if (!relief) return [p[0], -p[2], p[1]]; const d=sub(p,CANVAS_O); return [dot(d,CANVAS_T), d[1], dot(d,CANVAS_N)]; };
+  let minZ=Infinity; for (let i=0;i<pos.length/3;i++) minZ=Math.min(minZ,W(i)[2]);
+  const V=i=>{ const w=W(i); return [w[0]*mm, w[1]*mm, (w[2]-minZ)*mm]; };
   const tri=idx.length/3, buf=new ArrayBuffer(84+tri*50), dv=new DataView(buf);
   const head='A Third Form carved blocks';
   for (let i=0;i<head.length;i++) dv.setUint8(i, head.charCodeAt(i));
@@ -936,9 +961,10 @@ $('dlBlend').addEventListener('click',()=>{
   save(carvedName()+'_blender.zip', z);
 });
 $('dlStl').addEventListener('click',()=>{
-  if (carveTimer){ clearTimeout(carveTimer); carveTimer=0; buildCarved(); }
+  if (carveTimer){ clearTimeout(carveTimer); carveTimer=0; }
+  buildCarved();   // always from the current letters: the line drawing does not keep the mesh up to date
   const bytes=buildStl(); if(!bytes) return toast('Nothing to export yet.');
-  const n=carvedName(); save(n+'.zip', zipOne(n+'.stl', bytes));
+  const n=carvedName()+(reliefOn()?'_relief':''); save(n+'.zip', zipOne(n+'.stl', bytes));
 });
 $('blockMm').addEventListener('input',e=>{ S.blockMm=+e.target.value; $('mmVal').textContent=S.blockMm+' mm'; });
 
@@ -988,6 +1014,17 @@ $('gap').addEventListener('input',e=>{ S.gap=e.target.value/100; $('gapVal').tex
 $('soften').addEventListener('input',e=>{ S.soften=+e.target.value; $('softVal').textContent=e.target.value; scheduleCarve(); });
 $('detail').addEventListener('change',e=>{ S.detail=+e.target.value; scheduleCarve(); });
 $('through').addEventListener('change',e=>{ S.through=e.target.checked; scheduleCarve(); });
+$('relief').addEventListener('change',e=>{
+  S.relief=e.target.checked; $('plateRow').hidden=!S.relief;
+  if (S.relief){
+    if (S.layout!=='row') document.querySelector('#layout button[data-v="row"]').click();
+    if (S.rowDir==='v') document.querySelector('#rowDir button[data-v="h"]').click();
+    // face the canvas, a little from above
+    S.yaw=45; S.pitch=12; S.roll=0; clearPreset(); syncCam();
+  }
+  refreshBlockList(); scheduleCarve(); draw();
+});
+$('reliefPlate').addEventListener('change',e=>{ S.reliefPlate=e.target.checked; });
 function syncSil(){ const b=$('silBtn'); b.classList.toggle('on',S.sil); b.setAttribute('aria-pressed',S.sil); }
 $('silBtn').addEventListener('click',()=>{ S.sil=!S.sil; syncSil(); draw(); });
 

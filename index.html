@@ -222,6 +222,9 @@ button.b:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       <input type="range" id="space" min="0" max="150" value="0" aria-label="Extra space between all blocks, in percent of a block">
       <div class="row"><span class="hint">Soften edges</span><span class="val" id="softVal">1</span></div>
       <input type="range" id="soften" min="0" max="4" value="1" aria-label="Soften edges">
+      <label class="switch"><input type="checkbox" id="relief"> <span>Half blocks on a canvas (relief)</span></label>
+      <p class="hint" id="reliefHint">Each block is cut down its diagonal so only the front half comes out of a flat canvas, with the edge where the two letters meet exactly in the middle. Left of that edge reads the first word, right of it the second. Works with Two words · row. STL lays it flat, canvas down, ready to print.</p>
+      <label class="switch" id="plateRow" hidden><input type="checkbox" id="reliefPlate" checked> <span>Include the canvas plate in STL</span></label>
       <label class="switch"><input type="checkbox" id="through"> <span>Run corner letters through the arms</span></label>
       <p class="hint">Makes the corner letter read cleanly when an arm sits right behind it, but a third cut breaks up the arm letters.</p>
       <div class="row"><span class="hint">Detail per block</span>
@@ -411,8 +414,8 @@ button.b:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 <script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="glyphs.js?v=1a83b3f7"></script>
-<script src="app-1.js?v=cfa7af0a"></script>
-<script src="app-2.js?v=8d7fe408"></script>
+<script src="app-1.js?v=c5de8ed2"></script>
+<script src="app-2.js?v=f7a51769"></script>
 <script src="app-3.js?v=0606d21c"></script>
 
 
